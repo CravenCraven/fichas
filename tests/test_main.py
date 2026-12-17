@@ -6,7 +6,13 @@ from fastapi.testclient import TestClient
 
 from fichas import main
 
-CARD = {"id": 7, "pt": "a casa", "en": "house", "lesson": "Lição 1", "total": 1}
+CARDS = {
+    "word": {"id": 7, "kind": "word", "pt": "a casa", "en": "house",
+             "lesson": "Lição 1", "audio": True, "total": 1},
+    "pair": {"id": 20, "kind": "pair", "pt": "Alguém está aí?",
+             "en": "Is someone there?", "lesson": "Lição 11", "audio": False,
+             "total": 1},
+}
 
 
 @pytest.fixture
@@ -16,7 +22,7 @@ def client(monkeypatch, tmp_path):
     (tmp_path.parent / "secret.txt").write_text("not for you")
     monkeypatch.setenv("AUDIO_DIR", str(tmp_path))
     paths = {7: "ppp/assets/L01_001.mp3", 8: "../secret.txt", 9: "ppp/assets/gone.mp3"}
-    monkeypatch.setattr(main, "random_card", lambda: CARD)
+    monkeypatch.setattr(main, "random_card", lambda kind: CARDS[kind])
     monkeypatch.setattr(main, "audio_path", lambda card_id: paths.get(card_id))
     return TestClient(main.app)
 
@@ -31,13 +37,31 @@ def test_page(client):
     assert "<title>Fichas</title>" in res.text
 
 
-def test_card(client):
-    assert client.get("/api/card").json() == CARD
+def test_card_defaults_to_words(client):
+    assert client.get("/api/card").json() == CARDS["word"]
+
+
+def test_pair_card(client):
+    card = client.get("/api/card?kind=pair").json()
+    assert card == CARDS["pair"]
+    assert card["audio"] is False
+
+
+def test_unknown_kind(client):
+    assert client.get("/api/card?kind=question").status_code == 422
 
 
 def test_no_cards(client, monkeypatch):
-    monkeypatch.setattr(main, "random_card", lambda: None)
-    assert client.get("/api/card").status_code == 404
+    monkeypatch.setattr(main, "random_card", lambda kind: None)
+    assert client.get("/api/card?kind=pair").status_code == 404
+
+
+def test_kinds_need_both_sides_and_only_words_need_audio():
+    assert set(main.KINDS) == {"word", "pair"}
+    assert "segment_audio" in main.KINDS["word"]
+    assert main.KINDS["pair"] == ""
+    sql = main.COUNT_CARDS.format(extra=main.KINDS["pair"])
+    assert "s.pt" in sql and "s.en" in sql
 
 
 def test_audio(client):

@@ -76,10 +76,23 @@
       text-align: center;
     }
     #pt { font-family: var(--display); font-weight: 900; font-size: 46px; letter-spacing: 1px; line-height: 1.05; }
-    #en { font-size: 22px; font-weight: 500; color: var(--coral); min-height: 1.4em; }
-    #en.hidden { visibility: hidden; }
+    /* Pairs are whole sentences, so they get a smaller size than single words. */
+    #pt.long { font-size: 30px; }
+    /* Front: Portuguese only. Back (after Virar): English only. */
+    #en { display: none; font-family: var(--display); font-weight: 900; font-size: 40px; letter-spacing: 1px; line-height: 1.1; color: var(--coral); }
+    #en.long { font-size: 28px; }
+    .card.back #pt { display: none; }
+    .card.back #en { display: block; }
     #lesson { font-weight: 700; font-size: 12px; letter-spacing: 3px; text-transform: uppercase; }
     .buttons { width: 100%; max-width: 520px; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+    /* Cards with no mp3 (pairs) hide Ouvir, so two buttons share the row. */
+    .buttons.no-audio { grid-template-columns: 1fr 1fr; }
+    .buttons.no-audio #play { display: none; }
+    /* Which kind of card: Palavras (words, with audio) or Frases (pairs). */
+    .kinds { width: 100%; max-width: 520px; display: grid; grid-template-columns: 1fr 1fr; margin-top: 18px; }
+    .kinds button { font-size: 16px; padding: 10px 8px; background: var(--cream); color: var(--ink); }
+    .kinds button + button { border-left: 0; }
+    .kinds button.on { background: var(--ink); color: var(--cream); }
     button {
       padding: 14px 8px;
       font-family: var(--display);
@@ -108,34 +121,40 @@
     <span id="total"></span>
   </header>
 
+  <div class="kinds">
+    <button id="kind-word" class="on">Palavras</button>
+    <button id="kind-pair">Frases</button>
+  </div>
+
   <div class="frame">
     <div class="band"><span><span class="num">03</span> · FICHAS</span><span>URCA</span></div>
-    <div class="card">
+    <div class="card" id="card">
       <div id="pt">…</div>
-      <div id="en" class="hidden"></div>
+      <div id="en"></div>
       <div id="lesson"></div>
     </div>
   </div>
 
-  <div class="buttons">
+  <div class="buttons" id="buttons">
     <button id="play">▶ Ouvir</button>
     <button id="flip">Virar</button>
     <button id="next">Próxima</button>
   </div>
   <div id="error"></div>
-  <div class="keys">SPACE = VIRAR · ENTER = PRÓXIMA · P = OUVIR</div>
+  <div class="keys">SPACE = VIRAR · ENTER = PRÓXIMA · P = OUVIR (PALAVRAS)</div>
 
   <audio id="audio"></audio>
 
   <script>
     const $ = (id) => document.getElementById(id);
     let current = null;
+    let kind = "word";
 
     async function next() {
       $("error").textContent = "";
-      $("en").classList.add("hidden");
+      $("card").classList.remove("back");
       try {
-        const res = await fetch("api/card");
+        const res = await fetch("api/card?kind=" + kind);
         if (!res.ok) throw new Error((await res.json()).detail || res.statusText);
         current = await res.json();
       } catch (err) {
@@ -143,24 +162,40 @@
         return;
       }
       $("pt").textContent = current.pt;
+      $("pt").classList.toggle("long", current.pt.length > 20);
       $("en").textContent = current.en;
+      $("en").classList.toggle("long", current.en.length > 20);
       $("lesson").textContent = current.lesson;
       $("total").textContent = current.total + " CARDS";
-      $("audio").src = "api/audio/" + current.id;
+      $("buttons").classList.toggle("no-audio", !current.audio);
+      if (current.audio) {
+        $("audio").src = "api/audio/" + current.id;
+      } else {
+        $("audio").removeAttribute("src");
+      }
     }
 
     function flip() {
-      $("en").classList.toggle("hidden");
+      $("card").classList.toggle("back");
     }
 
     function play() {
-      if (!current) return;
+      if (!current || !current.audio) return;
       $("audio").currentTime = 0;
       $("audio").play().catch(() => {
         $("error").textContent = "Couldn't play the audio for this card.";
       });
     }
 
+    function choose(newKind) {
+      kind = newKind;
+      $("kind-word").classList.toggle("on", kind === "word");
+      $("kind-pair").classList.toggle("on", kind === "pair");
+      next();
+    }
+
+    $("kind-word").addEventListener("click", () => choose("word"));
+    $("kind-pair").addEventListener("click", () => choose("pair"));
     $("next").addEventListener("click", next);
     $("flip").addEventListener("click", flip);
     $("play").addEventListener("click", play);

@@ -1,8 +1,11 @@
 """Fichas: flashcards from corpus-db, with audio from the fsi-audio volume.
 
-First version (Dec 17 2026): word cards only. A word card is a `word` row
-that has Portuguese, English and an mp3. The page asks for one random card
-at a time.
+Two kinds of cards, picked on the page:
+* word: a `word` row with Portuguese, English and an mp3 (1,519 cards).
+* pair: a `pair` row with Portuguese and English. Pairs are full sentences
+  from the grammar sections, and none of them has an mp3, so pair cards
+  are text only.
+The page asks for one random card of the chosen kind at a time.
 
 Two settings come from the environment:
 * DATABASE_URL: where corpus-db is. On the cluster it's built from the
@@ -14,6 +17,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from typing import Literal
 
 import psycopg
 from fastapi import FastAPI, HTTPException
@@ -22,28 +26,34 @@ from fastapi.responses import FileResponse
 DEFAULT_URL = "postgresql://postgres:postgres@localhost:5432/corpus"
 STATIC = Path(__file__).resolve().parent / "static"
 
-# One random word card. A word only counts if it has both sides and audio.
-RANDOM_CARD = """
-SELECT s.id, s.pt, s.en, l.title
-FROM segments s
-JOIN lesson l ON l.id = s.lesson_id
-WHERE s.kind = 'word'
+# What makes a row count as a card, per kind. Every card needs both sides.
+# Words also need an mp3; pairs have none in the book, so they don't.
+KINDS = {
+    "word": "AND EXISTS (SELECT 1 FROM segment_audio a WHERE a.segment_id = s.id)",
+    "pair": "",
+}
+
+CARDS_WHERE = """
+WHERE s.kind = %(kind)s
   AND coalesce(s.pt, '') <> ''
   AND coalesce(s.en, '') <> ''
-  AND EXISTS (SELECT 1 FROM segment_audio a WHERE a.segment_id = s.id)
+  {extra}
+"""
+
+# One random card of a kind, and whether it has an mp3 (the page hides
+# the play button when it doesn't).
+RANDOM_CARD = """
+SELECT s.id, s.pt, s.en, l.title,
+       EXISTS (SELECT 1 FROM segment_audio a WHERE a.segment_id = s.id)
+FROM segments s
+JOIN lesson l ON l.id = s.lesson_id
+""" + CARDS_WHERE + """
 ORDER BY random()
 LIMIT 1
 """
 
-# How many word cards there are, for the page to show.
-COUNT_CARDS = """
-SELECT count(*)
-FROM segments s
-WHERE s.kind = 'word'
-  AND coalesce(s.pt, '') <> ''
-  AND coalesce(s.en, '') <> ''
-  AND EXISTS (SELECT 1 FROM segment_audio a WHERE a.segment_id = s.id)
-"""
+# How many cards of a kind there are, for the page to show.
+COUNT_CARDS = "SELECT count(*) FROM segments s" + CARDS_WHERE
 
 # The mp3 for one card. The path is relative to the fsi-audio volume.
 AUDIO_PATH = """
@@ -61,14 +71,18 @@ def audio_dir() -> Path:
     return Path(os.environ.get("AUDIO_DIR", "/audio"))
 
 
-def random_card() -> dict | None:
+def random_card(kind: str) -> dict | None:
+    # `extra` only ever comes from KINDS above, never from the request.
+    extra = KINDS[kind]
+    params = {"kind": kind}
     with psycopg.connect(database_url()) as conn:
-        row = conn.execute(RANDOM_CARD).fetchone()
-        (total,) = conn.execute(COUNT_CARDS).fetchone()
+        row = conn.execute(RANDOM_CARD.format(extra=extra), params).fetchone()
+        (total,) = conn.execute(COUNT_CARDS.format(extra=extra), params).fetchone()
     if row is None:
         return None
-    card_id, pt, en, lesson = row
-    return {"id": card_id, "pt": pt, "en": en, "lesson": lesson, "total": total}
+    card_id, pt, en, lesson, has_audio = row
+    return {"id": card_id, "kind": kind, "pt": pt, "en": en, "lesson": lesson,
+            "audio": has_audio, "total": total}
 
 
 def audio_path(card_id: int) -> str | None:
@@ -89,10 +103,10 @@ def page() -> FileResponse:
 
 
 @app.get("/api/card")
-def card() -> dict:
-    found = random_card()
+def card(kind: Literal["word", "pair"] = "word") -> dict:
+    found = random_card(kind)
     if found is None:
-        raise HTTPException(404, "no word cards in the database yet")
+        raise HTTPException(404, f"no {kind} cards in the database yet")
     return found
 
 
