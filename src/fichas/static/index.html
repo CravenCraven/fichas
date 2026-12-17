@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fichas</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@700;900&family=Jost:wght@400;500;700&display=swap" rel="stylesheet">
+  <style>
+    /* Same palette and fonts as projectpattie.com/brasil/demo (palette 1). */
+    :root {
+      --cream: #fbe6a0;   /* background */
+      --ink: #112f2c;     /* text and borders */
+      --coral: #da525d;
+      --gold: #e2b540;
+      --display: "Big Shoulders Display", "Arial Narrow", sans-serif;
+      --body: "Jost", -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 0 16px 32px;
+      background: var(--cream);
+      color: var(--ink);
+      font-family: var(--body);
+      position: relative;
+    }
+    /* The paper grain from the demo page. */
+    .grain { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; mix-blend-mode: multiply; opacity: .22; z-index: 5; }
+    header {
+      width: 100%;
+      max-width: 520px;
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      padding: 22px 0 14px;
+      border-bottom: 3px solid var(--ink);
+    }
+    h1 { margin: 0; font-family: var(--display); font-weight: 900; font-size: 34px; letter-spacing: 2px; }
+    #total { font-weight: 700; font-size: 14px; letter-spacing: 1px; }
+    .frame {
+      width: 100%;
+      max-width: 520px;
+      margin: 28px 0;
+      border: 3px solid var(--ink);
+      padding: 10px;
+      background: var(--cream);
+    }
+    .band {
+      background: var(--coral);
+      color: var(--cream);
+      padding: 10px 14px;
+      display: flex;
+      justify-content: space-between;
+      font-weight: 700;
+      font-size: 12px;
+      letter-spacing: 3px;
+    }
+    .band .num { color: var(--gold); }
+    .card {
+      min-height: 240px;
+      padding: 28px 20px;
+      background: var(--cream);
+      border: 3px solid var(--ink);
+      border-top: 0;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 14px;
+      text-align: center;
+    }
+    #pt { font-family: var(--display); font-weight: 900; font-size: 46px; letter-spacing: 1px; line-height: 1.05; }
+    #en { font-size: 22px; font-weight: 500; color: var(--coral); min-height: 1.4em; }
+    #en.hidden { visibility: hidden; }
+    #lesson { font-weight: 700; font-size: 12px; letter-spacing: 3px; text-transform: uppercase; }
+    .buttons { width: 100%; max-width: 520px; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+    button {
+      padding: 14px 8px;
+      font-family: var(--display);
+      font-weight: 900;
+      font-size: 20px;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      border: 3px solid var(--ink);
+      border-radius: 0;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    #play { background: var(--coral); color: var(--cream); }
+    #flip { background: var(--gold); color: var(--ink); }
+    #next { background: var(--ink); color: var(--cream); }
+    button:active { transform: translate(1px, 1px); }
+    #error { color: var(--coral); font-weight: 700; margin-top: 16px; }
+    .keys { font-size: 13px; letter-spacing: 1px; margin-top: 18px; }
+  </style>
+</head>
+<body>
+  <svg class="grain" aria-hidden="true"><filter id="grain"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" stitchTiles="stitch"></feTurbulence><feColorMatrix values="0 0 0 0 .07  0 0 0 0 .18  0 0 0 0 .17  0 0 0 .55 0"></feColorMatrix></filter><rect width="100%" height="100%" filter="url(#grain)"></rect></svg>
+
+  <header>
+    <h1>FICHAS</h1>
+    <span id="total"></span>
+  </header>
+
+  <div class="frame">
+    <div class="band"><span><span class="num">03</span> · FICHAS</span><span>URCA</span></div>
+    <div class="card">
+      <div id="pt">…</div>
+      <div id="en" class="hidden"></div>
+      <div id="lesson"></div>
+    </div>
+  </div>
+
+  <div class="buttons">
+    <button id="play">▶ Ouvir</button>
+    <button id="flip">Virar</button>
+    <button id="next">Próxima</button>
+  </div>
+  <div id="error"></div>
+  <div class="keys">SPACE = VIRAR · ENTER = PRÓXIMA · P = OUVIR</div>
+
+  <audio id="audio"></audio>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    let current = null;
+
+    async function next() {
+      $("error").textContent = "";
+      $("en").classList.add("hidden");
+      try {
+        const res = await fetch("api/card");
+        if (!res.ok) throw new Error((await res.json()).detail || res.statusText);
+        current = await res.json();
+      } catch (err) {
+        $("error").textContent = "Couldn't get a card: " + err.message;
+        return;
+      }
+      $("pt").textContent = current.pt;
+      $("en").textContent = current.en;
+      $("lesson").textContent = current.lesson;
+      $("total").textContent = current.total + " CARDS";
+      $("audio").src = "api/audio/" + current.id;
+    }
+
+    function flip() {
+      $("en").classList.toggle("hidden");
+    }
+
+    function play() {
+      if (!current) return;
+      $("audio").currentTime = 0;
+      $("audio").play().catch(() => {
+        $("error").textContent = "Couldn't play the audio for this card.";
+      });
+    }
+
+    $("next").addEventListener("click", next);
+    $("flip").addEventListener("click", flip);
+    $("play").addEventListener("click", play);
+    document.addEventListener("keydown", (e) => {
+      if (e.key === " ") { e.preventDefault(); flip(); }
+      else if (e.key === "Enter") { e.preventDefault(); next(); }
+      else if (e.key === "p" || e.key === "P") { play(); }
+    });
+
+    next();
+  </script>
+</body>
+</html>
